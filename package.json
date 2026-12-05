@@ -1,0 +1,48 @@
+{
+  "name": "mailer-hub",
+  "private": true,
+  "workspaces": [
+    "apps/api",
+    "apps/desktop",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n api,web,desktop -c blue,green,magenta \"npm:dev:api\" \"npm:dev:web\" \"npm:dev:desktop\"",
+    "dev:api": "npm --workspace @mailer-hub/api run dev",
+    "dev:web": "npm --workspace @mailer-hub/web run dev",
+    "dev:desktop": "npm --workspace @mailer-hub/desktop run dev",
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm --workspace @mailer-hub/api run test",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "db:generate": "npm --workspace @mailer-hub/api run db:generate",
+    "db:migrate": "npm --workspace @mailer-hub/api run db:migrate",
+    "db:deploy": "npm --workspace @mailer-hub/api run db:deploy",
+    "db:seed": "npm --workspace @mailer-hub/api run db:seed",
+    "infra:up": "docker compose up -d postgres redis mailpit",
+    "infra:down": "docker compose stop postgres redis mailpit"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "effect": "3.22.6",
+    "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "@prisma/config": {
+      "effect": "$effect"
+    },
+    "uuid": "11.1.1"
+  },
+  "engines": {
+    "node": ">=22.18.0",
+    "npm": ">=10"
+  },
+  "allowScripts": {
+    "@prisma/client@6.19.3": true,
+    "electron@33.4.11": true,
+    "esbuild@0.28.2": true,
+    "esbuild@0.25.12": true,
+    "msgpackr-extract@3.0.7": true,
+    "prisma@7.10.1": true,
+    "@prisma/engines@7.10.1": true
+  }
+}

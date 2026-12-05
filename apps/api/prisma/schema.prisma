@@ -1,0 +1,640 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/client"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum OrganizationRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+enum SmtpTestType {
+  CONNECTION
+  EMAIL
+}
+
+enum SmtpTestStatus {
+  SUCCEEDED
+  FAILED
+}
+
+enum ContactVerificationStatus {
+  PENDING
+  VALID
+  INVALID
+  RISKY
+  UNKNOWN
+  DISPOSABLE
+  CATCH_ALL
+  ROLE_BASED
+}
+
+enum ContactImportStatus {
+  COMPLETED
+  FAILED
+}
+
+enum VerificationJobStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum CampaignStatus {
+  DRAFT
+  PENDING_VERIFICATION
+  READY
+  SCHEDULED
+  QUEUED
+  SENDING
+  PAUSED
+  COMPLETED
+  CANCELLED
+  FAILED
+}
+
+enum CampaignRecipientStatus {
+  PENDING
+  SENDING
+  SENT
+  FAILED
+  SKIPPED
+  CANCELLED
+}
+
+enum CampaignDeliveryStatus {
+  PENDING
+  ACCEPTED
+  DEFERRED
+  REJECTED
+  DELIVERED
+  BOUNCED
+  COMPLAINED
+  UNKNOWN
+}
+
+enum SmtpAttemptStatus {
+  SENDING
+  ACCEPTED
+  DEFERRED
+  REJECTED
+  UNKNOWN
+}
+
+enum SmtpUsagePeriod {
+  DAILY
+  MONTHLY
+}
+
+enum DeliveryFeedbackType {
+  DELIVERED
+  DEFERRED
+  REJECTED
+  BOUNCED
+  COMPLAINED
+}
+
+enum DeliveryBounceType {
+  HARD
+  SOFT
+}
+
+enum CampaignRecipientEventType {
+  QUEUED
+  SMTP_SUBMITTED
+  SMTP_ACCEPTED
+  SMTP_DEFERRED
+  SMTP_REJECTED
+  SMTP_UNKNOWN
+  DELIVERED
+  DELIVERY_DEFERRED
+  DELIVERY_REJECTED
+  HARD_BOUNCE
+  SOFT_BOUNCE
+  COMPLAINED
+  UNSUBSCRIBED
+  OPEN
+  CLICK
+
+  @@map("CampaignEngagementType")
+}
+
+enum SuppressionReason {
+  INVALID
+  UNSUBSCRIBED
+  BOUNCED
+  COMPLAINT
+}
+
+enum GlobalSuppressionAction {
+  CREATED
+  DELETED
+}
+
+model User {
+  id                  String               @id @default(uuid()) @db.Uuid
+  email               String               @unique @db.VarChar(320)
+  name                String               @db.VarChar(120)
+  passwordHash        String
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  memberships         Membership[]
+  refreshTokens       RefreshToken[]
+  passwordResetTokens PasswordResetToken[]
+  auditLogs           AuditLog[]
+  contactImports      ContactImport[]    @relation("ContactImportActor")
+}
+
+model Organization {
+  id                 String              @id @default(uuid()) @db.Uuid
+  name               String              @db.VarChar(120)
+  slug               String              @unique @db.VarChar(80)
+  verificationFreshnessDays Int           @default(30)
+  sendingRestrictedUntil DateTime?
+  sendingRestrictionReason String?        @db.VarChar(240)
+  createdAt          DateTime            @default(now())
+  memberships        Membership[]
+  smtpConfigurations SmtpConfiguration[]
+  smtpTestResults    SmtpTestResult[]
+  emailTemplates     EmailTemplate[]
+  campaigns          Campaign[]
+  contacts           Contact[]
+  contactLists       ContactList[]
+  suppressions       Suppression[]
+  verificationJobs   VerificationJob[]
+  auditLogs          AuditLog[]
+  contactImports     ContactImport[]
+}
+
+model Contact {
+  id                 String                    @id @default(uuid()) @db.Uuid
+  organizationId     String                    @db.Uuid
+  email              String                    @db.VarChar(320)
+  firstName          String?                   @db.VarChar(120)
+  lastName           String?                   @db.VarChar(120)
+  customFields       Json                      @default("{}")
+  verificationStatus ContactVerificationStatus @default(PENDING)
+  verifiedAt         DateTime?
+  marketingConsentAt DateTime?
+  marketingConsentSource String?               @db.VarChar(240)
+  marketingConsentRevokedAt DateTime?
+  verificationJobId  String?                   @db.Uuid
+  sourceImportId     String?                   @db.Uuid
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+  organization       Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  verificationJob    VerificationJob?          @relation("CurrentContactVerification", fields: [verificationJobId], references: [id], onDelete: SetNull)
+  sourceImport       ContactImport?             @relation(fields: [sourceImportId], references: [id], onDelete: SetNull)
+  listMemberships    ContactListMember[]
+  verificationResults VerificationResult[]
+  campaignRecipients CampaignRecipient[]
+
+  @@unique([organizationId, email])
+  @@index([organizationId, verificationStatus, createdAt])
+  @@index([organizationId, updatedAt])
+  @@index([organizationId, verifiedAt])
+  @@index([sourceImportId])
+}
+
+model ContactImport {
+  id             String             @id @default(uuid()) @db.Uuid
+  organizationId String             @db.Uuid
+  actorUserId    String?            @db.Uuid
+  filename       String             @db.VarChar(255)
+  status         ContactImportStatus
+  imported       Int                @default(0)
+  duplicates     Int                @default(0)
+  invalid        Int                @default(0)
+  suppressed     Int                @default(0)
+  errorMessage   String?            @db.VarChar(500)
+  createdAt      DateTime           @default(now())
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actor          User?              @relation("ContactImportActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  contacts       Contact[]
+
+  @@index([organizationId, createdAt])
+}
+
+model EmailTemplate {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  name           String       @db.VarChar(120)
+  subject        String       @db.VarChar(200)
+  htmlContent    String       @db.Text
+  textContent    String       @db.Text
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  campaigns      Campaign[]
+  attachments    EmailTemplateAttachment[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId, updatedAt])
+}
+
+model EmailTemplateAttachment {
+  id          String       @id @default(uuid()) @db.Uuid
+  templateId  String       @db.Uuid
+  filename    String       @db.VarChar(180)
+  contentType String       @db.VarChar(100)
+  size        Int
+  content     Bytes
+  contentId   String?      @db.VarChar(36)
+  createdAt   DateTime     @default(now())
+  template    EmailTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@unique([templateId, contentId])
+  @@index([templateId, createdAt])
+}
+
+model VerificationJob {
+  id                    String               @id @default(uuid()) @db.Uuid
+  organizationId        String               @db.Uuid
+  campaignId            String?              @db.Uuid
+  status                VerificationJobStatus @default(QUEUED)
+  totalCount            Int
+  processedCount        Int                  @default(0)
+  validCount            Int                  @default(0)
+  invalidCount          Int                  @default(0)
+  riskyCount            Int                  @default(0)
+  unknownCount          Int                  @default(0)
+  disposableCount       Int                  @default(0)
+  catchAllCount         Int                  @default(0)
+  roleBasedCount        Int                  @default(0)
+  failureMessage        String?              @db.VarChar(240)
+  createdAt             DateTime             @default(now())
+  startedAt             DateTime?
+  completedAt           DateTime?
+  organization          Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  campaign              Campaign?            @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  contacts              Contact[]            @relation("CurrentContactVerification")
+  results               VerificationResult[]
+
+  @@index([organizationId, createdAt])
+  @@index([campaignId, status])
+  @@index([status, createdAt])
+}
+
+model VerificationResult {
+  id               String                    @id @default(uuid()) @db.Uuid
+  jobId            String                    @db.Uuid
+  contactId        String?                   @db.Uuid
+  email            String                    @db.VarChar(320)
+  status           ContactVerificationStatus @default(PENDING)
+  confidence       String                    @default("INCONCLUSIVE") @db.VarChar(20)
+  checks           Json                      @default("[]")
+  reason           String?                   @db.VarChar(120)
+  mxHosts          String[]                  @default([])
+  flags            String[]                  @default([])
+  smtpCheckStatus  String                    @default("NOT_ATTEMPTED") @db.VarChar(40)
+  createdAt        DateTime                  @default(now())
+  completedAt      DateTime?
+  job              VerificationJob           @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  contact          Contact?                  @relation(fields: [contactId], references: [id], onDelete: SetNull)
+
+  @@unique([jobId, email])
+  @@index([jobId, status])
+  @@index([contactId, createdAt])
+}
+
+model ContactList {
+  id             String              @id @default(uuid()) @db.Uuid
+  organizationId String              @db.Uuid
+  name           String              @db.VarChar(120)
+  description    String?             @db.VarChar(500)
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  members        ContactListMember[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId, updatedAt])
+}
+
+model ContactListMember {
+  listId    String      @db.Uuid
+  contactId String      @db.Uuid
+  createdAt DateTime    @default(now())
+  list      ContactList @relation(fields: [listId], references: [id], onDelete: Cascade)
+  contact   Contact     @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@id([listId, contactId])
+  @@index([contactId])
+}
+
+model Suppression {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @db.Uuid
+  email          String           @db.VarChar(320)
+  reason         SuppressionReason
+  detail         String?          @db.VarChar(500)
+  createdAt      DateTime         @default(now())
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, email, reason])
+  @@index([organizationId, email])
+  @@index([organizationId, reason, createdAt])
+}
+
+model GlobalSuppression {
+  id        String           @id @default(uuid()) @db.Uuid
+  email     String           @db.VarChar(320)
+  reason    SuppressionReason
+  detail    String?          @db.VarChar(500)
+  createdAt DateTime         @default(now())
+
+  @@unique([email, reason])
+  @@index([email])
+  @@index([reason, createdAt])
+}
+
+model GlobalSuppressionAuditEvent {
+  id        String                  @id @default(uuid()) @db.Uuid
+  email     String                  @db.VarChar(320)
+  action    GlobalSuppressionAction
+  reason    SuppressionReason
+  detail    String?                 @db.VarChar(500)
+  source    String                  @default("platform_api") @db.VarChar(40)
+  createdAt DateTime                @default(now())
+
+  @@index([email, createdAt])
+}
+
+model SmtpConfiguration {
+  id                   String           @id @default(uuid()) @db.Uuid
+  organizationId       String           @db.Uuid
+  name                 String           @db.VarChar(120)
+  host                 String           @db.VarChar(253)
+  port                 Int
+  secure               Boolean          @default(false)
+  fromEmail            String           @db.VarChar(320)
+  fromName             String?          @db.VarChar(120)
+  replyTo              String?          @db.VarChar(320)
+  connectionTimeoutSeconds Int          @default(8)
+  isEnabled            Boolean          @default(true)
+  isDefault            Boolean          @default(false)
+  senderDomainVerifiedAt DateTime?
+  senderDomainVerificationTokenHash String? @db.VarChar(64)
+  senderDomainVerificationExpiresAt DateTime?
+  encryptedCredentials String?          @db.Text
+  dailySendLimit      Int              @default(0)
+  monthlySendLimit    Int              @default(0)
+  messagesPerSecond   Int              @default(5)
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+  organization         Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  testResults          SmtpTestResult[]
+  campaigns            Campaign[]
+  sendUsage            SmtpSendUsage[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId, updatedAt])
+  @@index([organizationId, isEnabled, isDefault])
+}
+
+model Campaign {
+  id                       String         @id @default(uuid()) @db.Uuid
+  organizationId           String         @db.Uuid
+  emailTemplateId          String?        @db.Uuid
+  smtpConfigurationId      String?        @db.Uuid
+  name                     String         @db.VarChar(120)
+  description              String?        @db.VarChar(500)
+  status                   CampaignStatus @default(DRAFT)
+  verificationGeneration  Int            @default(0)
+  verificationDispatchComplete Boolean   @default(false)
+  subject                  String         @db.VarChar(200)
+  htmlContent              String         @db.Text
+  textContent              String         @db.Text
+  senderName               String?        @db.VarChar(120)
+  replyTo                  String?        @db.VarChar(320)
+  segmentFilter            Json?
+  trackOpens               Boolean        @default(false)
+  trackClicks              Boolean        @default(false)
+  audienceCursor           String?        @db.Uuid
+  executionGeneration      Int            @default(0)
+  totalCount               Int            @default(0)
+  sentCount                Int            @default(0)
+  failedCount              Int            @default(0)
+  skippedCount             Int            @default(0)
+  excludedInvalidCount     Int            @default(0)
+  excludedSuppressedCount  Int            @default(0)
+  excludedUnverifiedCount  Int            @default(0)
+  excludedConsentCount     Int            @default(0)
+  lawfulAcquisitionConfirmedAt DateTime?
+  failureMessage           String?        @db.VarChar(240)
+  scheduledAt              DateTime?
+  startedAt                DateTime?
+  completedAt              DateTime?
+  createdAt                DateTime       @default(now())
+  updatedAt                DateTime       @updatedAt
+  organization             Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  emailTemplate            EmailTemplate? @relation(fields: [emailTemplateId], references: [id], onDelete: SetNull)
+  smtpConfiguration        SmtpConfiguration? @relation(fields: [smtpConfigurationId], references: [id], onDelete: SetNull)
+  audienceLists            CampaignList[]
+  recipients               CampaignRecipient[]
+  attachments              CampaignAttachment[]
+  verificationJobs         VerificationJob[]
+
+  @@index([organizationId, status, createdAt])
+  @@index([status, scheduledAt])
+}
+
+model CampaignAttachment {
+  id          String   @id @default(uuid()) @db.Uuid
+  campaignId  String   @db.Uuid
+  filename    String   @db.VarChar(180)
+  contentType String   @db.VarChar(100)
+  size        Int
+  content     Bytes
+  contentId   String?  @db.VarChar(36)
+  createdAt   DateTime @default(now())
+  campaign    Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, contentId])
+  @@index([campaignId, createdAt])
+}
+
+model CampaignList {
+  campaignId String   @db.Uuid
+  listId     String   @db.Uuid
+  listName   String   @db.VarChar(120)
+  campaign   Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@id([campaignId, listId])
+  @@index([listId])
+}
+
+model CampaignRecipient {
+  id                    String                  @id @default(uuid()) @db.Uuid
+  campaignId            String                  @db.Uuid
+  contactId             String?                 @db.Uuid
+  email                 String                  @db.VarChar(320)
+  firstName             String?                 @db.VarChar(120)
+  lastName              String?                 @db.VarChar(120)
+  customFields          Json                    @default("{}")
+  status                CampaignRecipientStatus @default(PENDING)
+  claimedAt             DateTime?
+  unsubscribeTokenHash  String?                 @unique
+  trackingTokenHash     String?                 @unique
+  failureMessage        String?                 @db.VarChar(240)
+  sentAt                DateTime?
+  deliveryStatus        CampaignDeliveryStatus @default(PENDING)
+  deliveryAttempts      Int                     @default(0)
+  lastDeliveryEventAt   DateTime?
+  openCount             Int                     @default(0)
+  firstOpenedAt         DateTime?
+  lastOpenedAt          DateTime?
+  clickCount            Int                     @default(0)
+  firstClickedAt        DateTime?
+  lastClickedAt         DateTime?
+  createdAt             DateTime                @default(now())
+  campaign              Campaign                @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  contact               Contact?                @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  smtpAttempts          SmtpDeliveryAttempt[]
+  recipientEvents       CampaignRecipientEvent[]
+
+  @@unique([campaignId, email])
+  @@index([campaignId, status, id])
+  @@index([contactId])
+}
+
+model SmtpDeliveryAttempt {
+  id                String            @id @default(uuid()) @db.Uuid
+  recipientId       String            @db.Uuid
+  attemptNumber     Int
+  status            SmtpAttemptStatus @default(SENDING)
+  providerMessageId String?           @unique @db.VarChar(320)
+  responseCode      Int?
+  responseText      String?           @db.VarChar(500)
+  errorCategory     String?           @db.VarChar(40)
+  quotaReservationActive Boolean       @default(false)
+  startedAt         DateTime          @default(now())
+  completedAt       DateTime?
+  recipient         CampaignRecipient @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  feedbackEvents    DeliveryFeedbackEvent[]
+
+  @@unique([recipientId, attemptNumber])
+  @@index([recipientId, startedAt])
+}
+
+model SmtpSendUsage {
+  smtpConfigurationId String          @db.Uuid
+  periodType          SmtpUsagePeriod
+  periodStart         DateTime        @db.Date
+  sent                Int             @default(0)
+  reserved            Int             @default(0)
+  updatedAt           DateTime        @default(now()) @updatedAt
+  smtpConfiguration   SmtpConfiguration @relation(fields: [smtpConfigurationId], references: [id], onDelete: Cascade)
+
+  @@id([smtpConfigurationId, periodType, periodStart])
+  @@index([periodType, periodStart])
+}
+
+model DeliveryFeedbackEvent {
+  id                String               @id @default(uuid()) @db.Uuid
+  providerEventId   String               @unique @db.VarChar(255)
+  deliveryAttemptId String?              @db.Uuid
+  eventType         DeliveryFeedbackType
+  bounceType        DeliveryBounceType?
+  recipientEmail    String               @db.VarChar(320)
+  messageId         String               @db.VarChar(320)
+  detail            String?              @db.VarChar(500)
+  occurredAt        DateTime
+  receivedAt        DateTime             @default(now())
+  deliveryAttempt   SmtpDeliveryAttempt? @relation(fields: [deliveryAttemptId], references: [id], onDelete: SetNull)
+
+  @@index([recipientEmail, occurredAt])
+  @@index([messageId])
+}
+
+model CampaignRecipientEvent {
+  id          String                      @id @default(uuid()) @db.Uuid
+  recipientId String                      @db.Uuid
+  eventType   CampaignRecipientEventType
+  occurredAt  DateTime                    @default(now())
+  url         String?                     @db.VarChar(2048)
+  sourceId    String?                     @unique(map: "CampaignEngagementEvent_sourceId_key") @db.VarChar(320)
+  recipient   CampaignRecipient           @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@index([recipientId, eventType, occurredAt], map: "CampaignEngagementEvent_recipientId_eventType_occurredAt_idx")
+  @@index([eventType, occurredAt], map: "CampaignEngagementEvent_eventType_occurredAt_idx")
+  @@map("CampaignEngagementEvent")
+}
+
+model SmtpTestResult {
+  id                  String             @id @default(uuid()) @db.Uuid
+  organizationId      String             @db.Uuid
+  smtpConfigurationId String?            @db.Uuid
+  type                SmtpTestType
+  status              SmtpTestStatus
+  recipient           String?            @db.VarChar(320)
+  errorCategory       String?            @db.VarChar(40)
+  durationMs          Int
+  createdAt           DateTime           @default(now())
+  organization        Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  smtpConfiguration   SmtpConfiguration? @relation(fields: [smtpConfigurationId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([smtpConfigurationId, createdAt])
+}
+
+model Membership {
+  id             String           @id @default(uuid()) @db.Uuid
+  userId         String           @db.Uuid
+  organizationId String           @db.Uuid
+  role           OrganizationRole @default(MEMBER)
+  createdAt      DateTime         @default(now())
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, organizationId])
+  @@index([organizationId])
+}
+
+model AuditLog {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  actorUserId    String?      @db.Uuid
+  action         String       @db.VarChar(120)
+  entityType     String       @db.VarChar(80)
+  entityId       String?      @db.Uuid
+  metadata       Json         @default("{}")
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actor          User?        @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([entityType, entityId, createdAt])
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model PasswordResetToken {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}

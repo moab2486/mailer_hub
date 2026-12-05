@@ -1,0 +1,13 @@
+{
+  "name": "@mailer-hub/desktop",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "dev": "wait-on http://127.0.0.1:5173 && electron .",
+    "build": "echo \"Electron main process is plain JavaScript; renderer is built in @mailer-hub/web\""
+  },
+  "devDependencies": {
+    "electron": "^45.6.0",
+    "wait-on": "^8.0.1"
+  }
+}
